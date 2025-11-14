@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  app:
+    image: ubuntu:24.04
+    platform: linux/amd64
+    container_name: tee-agent
+    ports:
+      - "3000:3000"
+    environment:
+      # Repository Configuration
+      - GITHUB_REPO=${GITHUB_REPO:-https://github.com/yourusername/tee-agent.git}
+      - GIT_COMMIT_HASH=${GIT_COMMIT_HASH:-main}
+      - UPDATE_CODE=${UPDATE_CODE:-false}
+
+      # Agent Identity (ERC-8004) - Required
+      - AGENT_DOMAIN=${AGENT_DOMAIN}
+      - PRIVATE_KEY=${PRIVATE_KEY}
+      - WALLET_SECRET_PATH=${WALLET_SECRET_PATH:-ethereum/main}
+      - WALLET_KEY_NAME=${WALLET_KEY_NAME:-agent-wallet}
+
+      # Blockchain Configuration
+      - RPC_URL=${RPC_URL:-https://sepolia.base.org}
+      - CHAIN_ID=${CHAIN_ID:-84532}
+
+      # Agent HTTP Configuration
+      - PORT=${PORT:-3000}
+
+      # Payments (x402) - Required
+      - FACILITATOR_URL=${FACILITATOR_URL:-https://facilitator.daydreams.systems}
+      - PAYMENTS_RECEIVABLE_ADDRESS=${PAYMENTS_RECEIVABLE_ADDRESS}
+      - NETWORK=${NETWORK:-base-sepolia}
+      - DEFAULT_PRICE=${DEFAULT_PRICE:-1000}
+      - X402_NETWORK=${X402_NETWORK:-base}
+
+      # Client Configuration
+      - TEE_AGENT_URL=${TEE_AGENT_URL:-http://localhost:3000}
+      - RUN_CLIENT=${RUN_CLIENT:-false}
+    command: >
+      bash -c "
+        apt-get update &&
+        apt-get install -y git curl unzip &&
+        mkdir -p /app/.state &&
+        if [ ! -f /app/.state/initialized ] || [ \"$$UPDATE_CODE\" = \"true\" ]; then
+          echo 'Cloning/updating repository...' &&
+          cd /tmp &&
+          git clone $$GITHUB_REPO repo &&
+          cd repo &&
+          git checkout $$GIT_COMMIT_HASH &&
+          cp -r /tmp/repo/* /app/ &&
+          cp -r /tmp/repo/.* /app/ 2>/dev/null || true &&
+          rm -rf /tmp/repo &&
+          touch /app/.state/initialized &&
+          echo 'Repository initialized/updated';
+        else
+          echo 'Repository already initialized';
+        fi &&
+        cd /app &&
+        if [ ! -f /root/.bun/bin/bun ]; then
+          echo 'Installing Bun...' &&
+          curl -fsSL https://bun.sh/install | bash;
+        fi &&
+        export PATH=\"/root/.bun/bin:$$PATH\" &&
+        chmod +x entrypoint.sh &&
+        exec bash /app/entrypoint.sh
+      "
+    restart: unless-stopped
+    volumes:
+      - app_state:/app/.state
+
+volumes:
+  app_state:
